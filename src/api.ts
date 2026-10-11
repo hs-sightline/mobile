@@ -1,0 +1,21 @@
+import {Camera, DetectionSettings, Incident, LiveState, ReviewStatus, VoiceReply} from './types';
+import {File} from 'expo-file-system';
+import {fetch as expoFetch} from 'expo/fetch';
+export const DEFAULT_SERVER='http://10.0.2.2:8765';
+export function cleanBase(base:string) { const b=base.trim().replace(/\/+$/,''); if(!/^https?:\/\/[^\s/]+(?::\d+)?$/i.test(b)) throw new Error('http://주소:포트 형식으로 입력해 주세요.'); return b; }
+export async function request<T>(base:string,path:string,init:RequestInit={},timeout=12000):Promise<T>{const ctrl=new AbortController();const timer=setTimeout(()=>ctrl.abort(),timeout);try{const res=await expoFetch(base+path,{...init,signal:ctrl.signal,headers:{...(init.body instanceof FormData?{}:{'Content-Type':'application/json'}),...init.headers}});if(!res.ok){let msg=`요청을 처리하지 못했어요 (${res.status})`;try{const x=await res.json();msg=typeof x.detail==='string'?x.detail:msg}catch{}throw new Error(msg)}return await res.json() as T;}catch(e){if(ctrl.signal.aborted||(e instanceof Error&&e.name==='AbortError'))throw new Error('서버 응답을 기다리는 시간이 길어졌어요. 연결을 확인해 주세요.');if(e instanceof TypeError||(e instanceof Error&&/^fetch failed:/i.test(e.message)))throw new Error('PC 분석 서버에 연결할 수 없어요. 서버 실행과 주소를 확인해 주세요.');throw e}finally{clearTimeout(timer)}}
+export const api={health:(b:string)=>request<any>(b,'/api/health'),cameras:(b:string)=>request<{items:Camera[]}>(b,'/api/mobile/cameras'),records:(b:string)=>request<{items:Incident[]}>(b,'/api/analyses'),record:(b:string,id:string)=>request<Incident>(b,`/api/analyses/${encodeURIComponent(id)}`),review:(b:string,id:string,status:ReviewStatus,note:string)=>request<Incident>(b,`/api/analyses/${encodeURIComponent(id)}`,{method:'PATCH',body:JSON.stringify({status,note})}),state:(b:string)=>request<LiveState>(b,'/api/mobile/state',{},4000),start:(b:string,id:string,config:DetectionSettings)=>request<LiveState>(b,`/api/mobile/cameras/${encodeURIComponent(id)}/start`,{method:'POST',body:JSON.stringify(config)},30000),action:(b:string,action:'pause'|'resume'|'stop')=>request<LiveState>(b,`/api/mobile/${action}`,{method:'POST'}),addCamera:(b:string,data:{name:string;location:string;source:string;kind:'rtsp'})=>request<Camera>(b,'/api/mobile/cameras',{method:'POST',body:JSON.stringify(data)}),removeCamera:(b:string,id:string)=>request<any>(b,`/api/mobile/cameras/${encodeURIComponent(id)}`,{method:'DELETE'}),query:(b:string,question:string,session_id?:string|null)=>request<VoiceReply>(b,'/api/assistant/query',{method:'POST',body:JSON.stringify({question,session_id:session_id||undefined})},30000),transcribe:async(b:string,uri:string)=>{
+  const file=new File(uri);
+  if(!file.exists||file.size===0)throw new Error('녹음 파일이 비어 있거나 없어졌어요. 다시 말해 주세요.');
+  const form=new FormData();
+  // Expo fetch serializes File.bytes(); legacy {uri, name, type} parts are unsupported.
+  // Let fetch set the multipart boundary and keep the recorder's actual filename.
+  form.append('file',file);
+  return request<{text:string;seconds:number}>(b,'/api/speech/transcribe',{method:'POST',body:form},60000);
+}};
+export function mediaUrl(base:string,record:Incident,frameIndex=0){const f=record.analysis?.frames?.[frameIndex];return f?`${base}/api/media/${encodeURIComponent(record.id)}/${encodeURIComponent(f.name)}`:null}
+export function incidentTitle(r:Incident){const k=String(r.analysis?.event_kind??r.analysis?.source??'');return /fall/.test(k)?'낙상 의심 장면':/presence|loiter/.test(k)?'장기 체류 후보':/zone_occupancy|live_rule/.test(k)?'구역 내 사람 감지':'장면 분석 기록'}
+export function incidentText(r:Incident){const d=r.analysis?.description;return (typeof d==='string'?d:d?.korean||d?.text)||String(r.analysis?.text??'저장된 장면을 확인하고 조치 내용을 남겨 주세요.')}
+export function when(value:string){const d=new Date(value.endsWith('Z')||/[+-]\d\d:\d\d$/.test(value)?value:value+'Z');return Number.isNaN(d.getTime())?value:d.toLocaleString('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});}
+export type IncidentKind='fall'|'presence'|'zone'|'other';
+export function incidentKind(r:Incident):IncidentKind{const k=String(r.analysis?.event_kind??r.analysis?.source??'');return /fall/.test(k)?'fall':/presence|loiter/.test(k)?'presence':/zone_occupancy|live_rule/.test(k)?'zone':'other'}
