@@ -15,6 +15,12 @@ $env:ANDROID_HOME = $sdk
 $env:Path = "$env:JAVA_HOME\bin;$env:Path"
 $env:EXPO_NO_TELEMETRY = '1'
 if ($env:NODE_OPTIONS -notmatch '--dns-result-order=') { $env:NODE_OPTIONS = ($env:NODE_OPTIONS + ' --dns-result-order=ipv4first').Trim() }
+# android/ is generated from app.json and plugins/ (Expo prebuild) and is not committed to git.
+if (!(Test-Path -LiteralPath (Join-Path $mobileRoot 'android\gradlew.bat'))) {
+ Write-Host 'Generating the Android project (expo prebuild)...'
+ Push-Location $mobileRoot
+ try { & $node 'node_modules/expo/bin/cli' prebuild --platform android --no-install; if ($LASTEXITCODE -ne 0) { throw 'expo prebuild failed.' } } finally { Pop-Location }
+}
 $logs = Join-Path $projectRoot 'tmp'
 New-Item -ItemType Directory -Path $logs -Force | Out-Null
 function HasEndpoint([string]$url) { try { $null = Invoke-RestMethod -Uri $url -TimeoutSec 3; return $true } catch { return $false } }
