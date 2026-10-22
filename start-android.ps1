@@ -1,7 +1,7 @@
 param([string]$Serial = '')
 $ErrorActionPreference = 'Stop'
 $mobileRoot = $PSScriptRoot
-$projectRoot = Split-Path $mobileRoot -Parent
+$projectRoot = $mobileRoot
 $sdk = if ($env:ANDROID_HOME) { $env:ANDROID_HOME } else { Join-Path $env:LOCALAPPDATA 'Android\Sdk' }
 $adb = Join-Path $sdk 'platform-tools\adb.exe'
 $node = (Get-Command node.exe).Source
@@ -10,7 +10,6 @@ if (Test-Path -LiteralPath $jbr) { $env:JAVA_HOME = $jbr }
 if (!(Test-Path -LiteralPath $adb)) { throw 'Android SDK platform-tools is missing. Install it in Android Studio > SDK Manager.' }
 if (!$env:JAVA_HOME -or !(Test-Path -LiteralPath (Join-Path $env:JAVA_HOME 'bin\java.exe'))) { throw 'Set JAVA_HOME to the Java 21 JBR included with Android Studio.' }
 if (!(Test-Path -LiteralPath (Join-Path $mobileRoot 'node_modules\expo\bin\cli'))) { throw 'Run npm ci in the mobile directory before starting the app.' }
-if (!(Test-Path -LiteralPath (Join-Path $projectRoot '.venv\Scripts\python.exe'))) { throw 'Run the project setup.ps1 first to install the PC analysis server.' }
 $env:ANDROID_HOME = $sdk
 $env:Path = "$env:JAVA_HOME\bin;$env:Path"
 $env:EXPO_NO_TELEMETRY = '1'
@@ -25,10 +24,7 @@ $logs = Join-Path $projectRoot 'tmp'
 New-Item -ItemType Directory -Path $logs -Force | Out-Null
 function HasEndpoint([string]$url) { try { $null = Invoke-RestMethod -Uri $url -TimeoutSec 3; return $true } catch { return $false } }
 if (!(HasEndpoint 'http://127.0.0.1:8765/api/mobile/cameras')) {
- Write-Host 'Starting the local Sightline analysis server...'
- Start-Process -FilePath (Join-Path $projectRoot '.venv\Scripts\python.exe') -ArgumentList '-m','uvicorn','app.main:app','--host','127.0.0.1','--port','8765' -WorkingDirectory $projectRoot -WindowStyle Hidden -RedirectStandardOutput (Join-Path $logs 'rn-server.log') -RedirectStandardError (Join-Path $logs 'rn-server-error.log') | Out-Null
- for ($i=0;$i -lt 30;$i++) { if (HasEndpoint 'http://127.0.0.1:8765/api/mobile/cameras') { break }; Start-Sleep -Seconds 1 }
- if (!(HasEndpoint 'http://127.0.0.1:8765/api/mobile/cameras')) { throw 'Could not start the analysis server. Check tmp/rn-server-error.log; close any older Sightline server using port 8765.' }
+ throw 'Start sightline-ai on port 8770 and sightline-api on port 8765 before running the mobile app.'
 }
 function GetReadyEmulators { @(& $adb devices | Where-Object { $_ -match '^emulator-\d+\s+device$' } | ForEach-Object { ($_ -split '\s+')[0] }) }
 $targetSerial = $Serial.Trim()
