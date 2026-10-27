@@ -13,14 +13,15 @@ type Phase = 'idle' | 'preparing' | 'listening' | 'transcribing' | 'querying';
 type Props = {
   visible: boolean;
   base: string;
-  sessionId: string | null;
+  /** 감지 상세에서 열었으면 그 기록의 ID. "이 알림 왜 떴어" 같은 질문의 대상이 된다. */
+  selectedEventId: string | null;
   readAnswers: boolean;
   onClose: () => void;
   onOpenRecord: (id: string) => void;
 };
 const suggestions: {text: string; emoji: EmojiName}[] = [{text: '확인할 감지 기록 알려줘', emoji: 'clipboard'}, {text: '최근 낙상 감지 기록 보여줘', emoji: 'warning'}, {text: '지금 화면 상황 알려줘', emoji: 'camera'}];
 
-export function VoiceSheet({visible, base, sessionId, readAnswers, onClose, onOpenRecord}: Props) {
+export function VoiceSheet({visible, base, selectedEventId, readAnswers, onClose, onOpenRecord}: Props) {
   const insets = useSafeAreaInsets();
   const recordingStatus = useRef<(status: RecordingStatus) => void>(() => {});
   const recorderRef = useRef<AudioRecorder | null>(null);
@@ -35,6 +36,8 @@ export function VoiceSheet({visible, base, sessionId, readAnswers, onClose, onOp
   const [hint, setHint] = useState('');
   const [speaking, setSpeaking] = useState(false);
   const mounted = useRef(true);
+  // 시트를 연 동안 같은 대화 ID로 질문 맥락을 유지한다.
+  const conversation = useRef<string | null>(null);
   const visibleRef = useRef(visible);
   const phaseRef = useRef<Phase>('idle');
   const generation = useRef(0);
@@ -156,7 +159,7 @@ export function VoiceSheet({visible, base, sessionId, readAnswers, onClose, onOp
     setError('');
     setHint('');
     try {
-      const answer = await api.query(base, input, sessionId);
+      const answer = await api.ask(base, conversation, input, selectedEventId);
       if (!alive(id)) return;
       setReply(answer);
       changePhase('idle');

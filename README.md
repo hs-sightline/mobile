@@ -64,6 +64,25 @@ sightline-api: http://127.0.0.1:8765
 
 앱의 **설정 → 분석 서버 연결**에서 주소를 변경하고 연결을 확인할 수 있습니다.
 
+## 사용하는 API
+
+`src/api.ts`가 API 명세서의 공통 응답(`code`·`message`·`data`)을 화면용 형태로 바꿉니다. 오류는
+`ApiError`로 던지며, 화면은 문구가 아니라 `code`(예: `ACTION_VERSION_CONFLICT`)로 분기합니다.
+
+| 화면 | API |
+|---|---|
+| 상태·홈 건수·탭 배지 | `GET /api/mobile/state` (관제 중 0.45초, 대기 2.5초) |
+| 카메라 목록·등록·삭제 | `GET·POST /api/mobile/cameras`, `DELETE /api/mobile/cameras/{camera_id}` |
+| 분석 시작·일시정지·재개·종료 | `POST /api/mobile/monitoring-sessions`, `PATCH …/{session_id}` |
+| 실시간 장면 | `GET …/monitoring-sessions/{session_id}/frame` (감지 박스는 서버가 그림) |
+| 감지 기록·검색·필터 | `GET /api/mobile/detections` (검색·상태 필터·커서 페이지는 서버 처리) |
+| 감지 상세·조치 저장·근거 장면 | `GET /api/mobile/detections/{event_id}`, `PUT …/action`, `GET …/scenes/{scene_id}/image` |
+| 음성 도우미 질문 | `POST /api/mobile/assistant/conversations`, `…/turns` (늦으면 같은 질문 ID로 결과 조회) |
+| 음성 인식·답변 읽기 | `POST /api/speech/transcribe`, `POST /api/speech/synthesize` (AI 서비스로 전달되는 기존 경로) |
+
+새 감지 알림은 상태의 `server_instance_id`·`detection_revision`이 바뀔 때만 감지 목록을 다시 읽고,
+처음 불러온 과거 기록에는 알림을 보내지 않습니다.
+
 ## 검증
 
 ```bash

@@ -29,9 +29,10 @@ export function RecordItem({record,onPress,testID,thumb}: {record:Incident;onPre
   </Pressable>;
 }
 
-export function HomeScreen({connected,cameras,records,live,onCameras,onSettings,onOpenRecord,onCamera,onRecords,onAdd,onVoice}: {connected:boolean;cameras:Camera[];records:Incident[];live:LiveState;onCameras:()=>void;onSettings:()=>void;onOpenRecord:(id:string)=>void;onCamera:(camera:Camera)=>void;onRecords:()=>void;onAdd:()=>void;onVoice:()=>void}) {
-  const unseen=records.filter(record=>record.status==='unreviewed');
-  const attention=records.filter(record=>record.status==='attention');
+export function HomeScreen({connected,cameras,records,live,counts,onCameras,onSettings,onOpenRecord,onCamera,onRecords,onAdd,onVoice}: {connected:boolean;cameras:Camera[];records:Incident[];live:LiveState;counts:LiveState['counts'];onCameras:()=>void;onSettings:()=>void;onOpenRecord:(id:string)=>void;onCamera:(camera:Camera)=>void;onRecords:()=>void;onAdd:()=>void;onVoice:()=>void}) {
+  // 건수는 최근 목록이 아니라 서버의 전체 집계값(상태 조회의 counts)을 쓴다.
+  const unseen={length:counts.unreviewed};
+  const attention={length:counts.in_progress};
   const recent=[...records].sort((a,b)=>b.created_at.localeCompare(a.created_at)).slice(0,3);
   const featured=cameras.find(camera=>camera.id===live.camera_id)||cameras.find(camera=>camera.kind==='sample')||cameras[0];
   const ordered=featured?[featured,...cameras.filter(camera=>camera.id!==featured.id)]:cameras;
@@ -52,7 +53,7 @@ export function HomeScreen({connected,cameras,records,live,onCameras,onSettings,
     </Card>
 
     <View style={{flexDirection:'row',gap:10,marginTop:14}}>
-      {([['미확인',unseen.length,'건',unseen.length?C.red:C.ink,onRecords],['확인 중',attention.length,'건',C.ink,onRecords],['카메라',cameras.length,'대',C.ink,onCameras]] as const).map(([label,value,unit,color,press])=><Card key={label} onPress={press} accessibilityLabel={`${label} ${value}${unit}`} style={{flex:1,paddingVertical:14,paddingHorizontal:14}}><Muted style={{fontSize:12,lineHeight:18}}>{label}</Muted><View style={{flexDirection:'row',alignItems:'baseline',gap:2,marginTop:4}}><T bold style={{fontSize:24,lineHeight:32,color}}>{value}</T><Muted style={{fontSize:13}}>{unit}</Muted></View></Card>)}
+      {([['미확인',unseen.length,'건',unseen.length?C.red:C.ink,onRecords],['확인 중',attention.length,'건',C.ink,onRecords],['카메라',connected?counts.cameras:cameras.length,'대',C.ink,onCameras]] as const).map(([label,value,unit,color,press])=><Card key={label} onPress={press} accessibilityLabel={`${label} ${value}${unit}`} style={{flex:1,paddingVertical:14,paddingHorizontal:14}}><Muted style={{fontSize:12,lineHeight:18}}>{label}</Muted><View style={{flexDirection:'row',alignItems:'baseline',gap:2,marginTop:4}}><T bold style={{fontSize:24,lineHeight:32,color}}>{value}</T><Muted style={{fontSize:13}}>{unit}</Muted></View></Card>)}
     </View>
 
     {!connected&&<Notice emoji="plug">PC 분석 서버에 연결하면 카메라와 저장된 기록을 불러올 수 있어요. 상단의 연결 상태를 눌러 설정해 주세요.</Notice>}
