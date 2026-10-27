@@ -1,8 +1,8 @@
-import React, {useEffect, useMemo, useState} from 'react';
+import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {ActivityIndicator, Alert, BackHandler, FlatList, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, TextInput, View} from 'react-native';
 import {Check, ChevronRight, Clock, ImageOff, MapPin, Search, X} from 'lucide-react-native';
-import {DEFAULT_SERVER, incidentKind, incidentText, incidentTitle, mediaUrl, when} from '../api';
-import {Incident, ReviewStatus} from '../types';
+import {api, DEFAULT_SERVER, incidentKind, incidentText, incidentTitle, mediaUrl, when} from '../api';
+import {DetectionPage, Incident, ReviewStatus} from '../types';
 import {Badge, BottomBar, Button, C, Card, Chip, Emoji, EmojiTile, EmptyState, Header, Muted, Notice, Page, S, T, Title} from '../ui';
 import {kindEmoji} from './Core';
 
@@ -18,12 +18,24 @@ function EvidenceImage({uri, large=false}: {uri:string|null;large?:boolean}) {
   </View>;
 }
 
-export function RecordsScreen({records,loading,onOpen,onRefresh,base=DEFAULT_SERVER}: {records:Incident[];loading:boolean;onOpen:(record:Incident)=>void;onRefresh:()=>void;base?:string}) {
+/** 감지 기록. 검색(장소·감지 유형·메모)과 상태 필터는 서버의 감지 목록 API가 처리한다. */
+export function RecordsScreen({base=DEFAULT_SERVER,version,onOpen,onRefresh}: {base?:string;version:number;onOpen:(record:Incident)=>void;onRefresh:()=>void}) {
   const [filter,setFilter]=useState<'all'|'unreviewed'|'resolved'>('all');
   const [query,setQuery]=useState('');
-  const shown=useMemo(()=>records.filter(record=>(filter==='all'||record.status===filter)&&[place(record),incidentTitle(record),record.note||'',incidentText(record)].join(' ').toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())).sort((a,b)=>b.created_at.localeCompare(a.created_at)),[records,filter,query]);
-  const counts={all:records.length,unreviewed:records.filter(r=>r.status==='unreviewed').length,resolved:records.filter(r=>r.status==='resolved').length};
-  return <FlatList data={shown} keyExtractor={record=>record.id} refreshing={loading} onRefresh={onRefresh} keyboardShouldPersistTaps="handled" contentContainerStyle={{paddingHorizontal:20,paddingTop:6,paddingBottom:32,flexGrow:1}} ItemSeparatorComponent={()=><View style={{height:10}}/>}
+  const [page,setPage]=useState<DetectionPage|null>(null);
+  const [loading,setLoading]=useState(false);
+  const [more,setMore]=useState(false);
+  const [error,setError]=useState('');
+  const request=useRef(0);
+  const status=filter==='all'?'ALL':filter==='unreviewed'?'UNREVIEWED':'RESOLVED';
+  const load=useCallback(async()=>{const id=++request.current;setLoading(true);setError('');try{const result=await api.detections(base,{query,status,limit:30});if(id===request.current)setPage(result);}catch(e){if(id===request.current)setError(e instanceof Error?e.message:'기록을 불러오지 못했어요.');}finally{if(id===request.current)setLoading(false);}},[base,query,status]);
+  // 검색어 입력은 잠시 멈췄을 때 조회하고, 새 감지·조치 저장(version 변경) 때는 조건을 유지한 채 다시 조회한다.
+  useEffect(()=>{const timer=setTimeout(()=>void load(),query?300:0);return()=>clearTimeout(timer);},[load,version]);
+  const loadMore=async()=>{if(!page?.next_cursor||more||loading)return;const id=request.current;setMore(true);try{const next=await api.detections(base,{query,status,limit:30,cursor:page.next_cursor});if(id===request.current)setPage({...next,items:[...page.items,...next.items.filter(i=>!page.items.some(o=>o.id===i.id))]});}catch(e){if(id===request.current)setError(e instanceof Error?e.message:'기록을 더 불러오지 못했어요.');}finally{setMore(false);}};
+  const shown=page?.items??[];
+  // 칩 건수는 검색 조건과 무관한 전체 상태별 건수다.
+  const counts={all:page?.counts.all??0,unreviewed:page?.counts.unreviewed??0,resolved:page?.counts.resolved??0};
+  return <FlatList data={shown} keyExtractor={record=>record.id} refreshing={loading&&!!page} onRefresh={()=>{onRefresh();void load();}} onEndReached={()=>void loadMore()} onEndReachedThreshold={.4} keyboardShouldPersistTaps="handled" contentContainerStyle={{paddingHorizontal:20,paddingTop:6,paddingBottom:32,flexGrow:1}} ItemSeparatorComponent={()=><View style={{height:10}}/>}
     ListHeaderComponent={<>
       <View style={{flexDirection:'row',alignItems:'center',backgroundColor:C.white,borderRadius:14,paddingHorizontal:14,gap:8,borderWidth:1,borderColor:C.line}}>
         <Search size={20} color={C.muted}/><TextInput accessibilityLabel="장소 또는 기록 검색" testID="records-search" value={query} onChangeText={setQuery} placeholder="장소, 감지 유형, 메모로 검색" placeholderTextColor={C.subtle} returnKeyType="search" style={[S.input,{flex:1,borderWidth:0,backgroundColor:'transparent',paddingHorizontal:0}]}/>
@@ -32,13 +44,15 @@ export function RecordsScreen({records,loading,onOpen,onRefresh,base=DEFAULT_SER
       <View style={{flexDirection:'row',gap:8,marginTop:14,marginBottom:18}}>
         {([{key:'all',label:'전체'},{key:'unreviewed',label:'미확인'},{key:'resolved',label:'완료'}] as const).map(item=><Chip key={item.key} testID={'records-filter-'+item.key} label={item.label} count={counts[item.key]} selected={filter===item.key} onPress={()=>setFilter(item.key)} style={{minHeight:44}}/>)}
       </View>
-      <View style={{flexDirection:'row',justifyContent:'space-between',paddingBottom:10,paddingHorizontal:4}}><T bold>{shown.length}건의 기록</T><Muted style={{fontSize:12}}>최근 감지순</Muted></View>
+      {error?<Notice error>{error}</Notice>:null}
+      <View style={{flexDirection:'row',justifyContent:'space-between',paddingBottom:10,paddingHorizontal:4}}><T bold>{page?.total??0}건의 기록</T><Muted style={{fontSize:12}}>최근 감지순</Muted></View>
     </>}
     renderItem={({item})=><Card accessibilityLabel={[incidentTitle(item),place(item),statusLabel[item.status]].join(', ')} testID={'record-'+item.id} onPress={()=>onOpen(item)} style={{flexDirection:'row',gap:14,padding:12,alignItems:'center'}}>
       <View><EvidenceImage uri={mediaUrl(base,item)}/><View style={{position:'absolute',right:-6,bottom:-6,backgroundColor:C.white,borderRadius:12,padding:3,boxShadow:'0px 1px 4px rgba(25,31,40,0.15)'}}><Emoji name={kindEmoji[incidentKind(item)]} size={22}/></View></View>
       <View style={{flex:1,gap:3}}><Badge text={statusLabel[item.status]} tone={statusTone[item.status]} dot/><T bold numberOfLines={1} style={{fontSize:16,lineHeight:24}}>{incidentTitle(item)}</T><View style={{flexDirection:'row',alignItems:'center',gap:3}}><MapPin size={12} color={C.muted}/><T numberOfLines={1} style={{fontSize:12,lineHeight:18,color:C.muted,flex:1}}>{place(item)}</T></View><Muted style={{fontSize:11,lineHeight:17}}>{when(item.created_at)}</Muted></View><ChevronRight size={20} color={C.subtle}/>
     </Card>}
-    ListEmptyComponent={loading?<View style={S.empty}><ActivityIndicator size="large" color={C.brand}/><Muted>기록을 불러오고 있어요</Muted></View>:<EmptyState emoji={query?'search':filter==='resolved'?'check':'folder'} title={query?'검색 결과가 없어요':filter==='unreviewed'?'미확인 기록이 없어요':filter==='resolved'?'완료한 기록이 없어요':'아직 감지된 기록이 없어요'} description={query?'다른 장소나 검색어로 찾아보세요.':'새로운 감지 장면이 저장되면 여기에 표시돼요.'} action={<Button title="새로고침" secondary compact onPress={onRefresh}/>}/>}
+    ListFooterComponent={more?<ActivityIndicator style={{marginTop:16}} color={C.brand}/>:null}
+    ListEmptyComponent={loading||!page?<View style={S.empty}><ActivityIndicator size="large" color={C.brand}/><Muted>기록을 불러오고 있어요</Muted></View>:<EmptyState emoji={query?'search':filter==='resolved'?'check':'folder'} title={query?'검색 결과가 없어요':filter==='unreviewed'?'미확인 기록이 없어요':filter==='resolved'?'완료한 기록이 없어요':'아직 감지된 기록이 없어요'} description={query?'다른 장소나 검색어로 찾아보세요.':'새로운 감지 장면이 저장되면 여기에 표시돼요.'} action={<Button title="새로고침" secondary compact onPress={()=>void load()}/>}/>}
   />;
 }
 
@@ -94,7 +108,7 @@ export function IncidentScreen({incident,base,onBack,onSave,onLive}: {incident:I
         {error?<Notice error>{error}</Notice>:null}
       </>}
     </Page>
-    <BottomBar safe>{mode==='detail'?<><View style={{flex:1}}><Button title="실시간 화면" ghost onPress={onLive}/></View><View style={{flex:1.6}}><Button title={incident.status==='unreviewed'?'확인하고 조치 기록':'조치 기록 수정'} testID="incident-review" onPress={()=>{setStatus(incident.status);setNote(incident.note||'');setMode('review');}}/></View></>
+    <BottomBar safe>{mode==='detail'?<><View style={{flex:1}}><Button title="실시간 화면" ghost onPress={onLive}/></View><View style={{flex:1.6}}><Button title={incident.action?.exists?'조치 기록 수정':'확인하고 조치 기록'} testID="incident-review" onPress={()=>{setStatus(incident.status);setNote(incident.note||'');setMode('review');}}/></View></>
       :<View style={{flex:1}}><Button title={saving?'저장 중':'조치 기록 저장'} testID="review-save" loading={saving} onPress={save}/></View>}</BottomBar>
   </KeyboardAvoidingView>;
 }
